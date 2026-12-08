@@ -8,23 +8,24 @@ multi-tenant temporal graph system.
 Author: Scalable Multi-Tenant Temporal Graph Reference Implementation
 """
 
-import uuid
 import datetime
+import logging
 import random
-from typing import Dict, List, Any, Optional, Tuple
+import uuid
 from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from src.config.config_management import NamingConvention, get_config
 
 # Import taxonomy definitions and utilities
 from src.config.taxonomy_constants import (
-    ClassDefinition, DeviceTaxonomy, SoftwareTaxonomy, TaxonomyConstants,
-    TaxonomyScope, DEVICE_TAXONOMY, SOFTWARE_TAXONOMY, TAXONOMY_CONSTANTS
+    DEVICE_TAXONOMY,
+    SOFTWARE_TAXONOMY,
+    TAXONOMY_CONSTANTS,
+    ClassDefinition,
 )
-from src.config.config_management import get_config, NamingConvention
-from src.config.tenant_config import TenantConfig, TemporalDataModel
+from src.config.tenant_config import TemporalDataModel, TenantConfig
 from src.ttl.ttl_constants import NEVER_EXPIRES
-from src.data_generation.data_generation_utils import KeyGenerator
-
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +118,7 @@ class TaxonomyGenerator:
         taxonomy_dir = taxonomy_dir or self.SHARED_TAXONOMY_DIR
         classes_file = taxonomy_dir / self.app_config.get_file_name("classes")
 
-        with open(classes_file, "r") as f:
+        with open(classes_file) as f:
             classes = json.load(f)
 
         self.class_key_mapping.clear()
@@ -128,34 +129,34 @@ class TaxonomyGenerator:
                 self.class_key_mapping[logical_key] = actual_key
 
         logger.info(f"[TAXONOMY] Loaded shared taxonomy mapping: {len(self.class_key_mapping)} classes from {taxonomy_dir}")
-    
+
     def _generate_device_classes(self, tenant_id: str) -> List[Dict[str, Any]]:
         """Generate device taxonomy classes."""
         classes = []
         device_taxonomy = DEVICE_TAXONOMY.get_all_classes()
-        
+
         for class_key, class_def in device_taxonomy.items():
             class_doc = self._create_class_document(class_def, tenant_id)
             classes.append(class_doc)
-        
+
         return classes
-    
+
     def _generate_software_classes(self, tenant_id: str) -> List[Dict[str, Any]]:
-        """Generate software taxonomy classes.""" 
+        """Generate software taxonomy classes."""
         classes = []
         software_taxonomy = SOFTWARE_TAXONOMY.get_all_classes()
-        
+
         for class_key, class_def in software_taxonomy.items():
             class_doc = self._create_class_document(class_def, tenant_id)
             classes.append(class_doc)
-            
+
         return classes
-    
+
     def _create_class_document(self, class_def: ClassDefinition, tenant_id: str) -> Dict[str, Any]:
         """Create a Class document from ClassDefinition."""
         # Generate unique key for the class (satellite collections don't need tenantId: prefix)
         class_key = f"class_{class_def.key}_{uuid.uuid4().hex[:8]}"
-        
+
         # Create base document
         doc = {
             "_key": class_key,
@@ -166,38 +167,38 @@ class TaxonomyGenerator:
             "classKey": class_def.key,  # Original taxonomy key for relationships
             "properties": class_def.properties or {}
         }
-        
+
         # Add temporal attributes
         if TAXONOMY_CONSTANTS.TAXONOMY_NEVER_EXPIRES:
             expired = NEVER_EXPIRES
         else:
             # Allow taxonomy evolution - classes can become historical
             expired = None  # Will be set by TemporalDataModel
-            
+
         # Use tenant config for proper temporal attribute handling
         # Note: For satellite collections, tenantId is not used for sharding
         temp_tenant_config = TenantConfig(
             tenant_id=tenant_id,
             tenant_name=f"Taxonomy_{tenant_id}"
         )
-        
+
         enhanced_doc = TemporalDataModel.add_temporal_attributes(
-            doc, 
+            doc,
             timestamp=datetime.datetime.now(),
             expired=expired,
             tenant_config=temp_tenant_config
         )
-        
+
         return enhanced_doc
-    
-    def _generate_subclass_relationships(self, class_definitions: Dict[str, ClassDefinition], 
+
+    def _generate_subclass_relationships(self, class_definitions: Dict[str, ClassDefinition],
                                        tenant_id: str) -> List[Dict[str, Any]]:
         """Generate subClassOf relationships between classes using actual generated class keys."""
         edges = []
-        
+
         # Use the stored class key mapping from generated documents
         # No need to generate new random keys - use the actual ones!
-        
+
         # Generate relationships for classes that have parent relationships
         for class_key, class_def in class_definitions.items():
             if class_def.parent_class and class_def.parent_class in self.class_key_mapping:
@@ -209,10 +210,10 @@ class TaxonomyGenerator:
                         tenant_id=tenant_id
                     )
                     edges.append(edge)
-        
+
         return edges
-    
-    def _create_subclass_edge(self, from_class_key: str, to_class_key: str, 
+
+    def _create_subclass_edge(self, from_class_key: str, to_class_key: str,
                             tenant_id: str) -> Dict[str, Any]:
         """Create a subClassOf edge document."""
         edge_key = f"subclass_{uuid.uuid4().hex[:8]}"
@@ -228,22 +229,22 @@ class TaxonomyGenerator:
             "relationshipType": "inheritance",
             "confidence": TAXONOMY_CONSTANTS.HIGH_CONFIDENCE
         }
-        
+
         # Add temporal attributes
         temp_tenant_config = TenantConfig(
             tenant_id=tenant_id,
             tenant_name=f"Taxonomy_{tenant_id}"
         )
-        
+
         enhanced_edge = TemporalDataModel.add_temporal_attributes(
             edge,
             timestamp=datetime.datetime.now(),
             expired=NEVER_EXPIRES,  # Taxonomy relationships are persistent
             tenant_config=temp_tenant_config
         )
-        
+
         return enhanced_edge
-    
+
     def generate_device_classifications(self, device_proxy_outs: List[Dict[str, Any]],
                                       tenant_id: str) -> List[Dict[str, Any]]:
         """
@@ -334,7 +335,7 @@ class TaxonomyGenerator:
 
         logger.info(f"[TAXONOMY] Generated {len(type_edges)} software type edges (proxy-anchored, 100% coverage)")
         return type_edges
-    
+
     def _classify_device(self, device: Dict[str, Any]) -> Optional[str]:
         """Classify a device to a specific leaf taxonomy class.
 
@@ -364,7 +365,7 @@ class TaxonomyGenerator:
             return "compute_device"
 
         return "network_device"
-    
+
     def _classify_software(self, software: Dict[str, Any]) -> Optional[str]:
         """Classify software to a specific leaf taxonomy class.
 
@@ -405,7 +406,7 @@ class TaxonomyGenerator:
             return rng.choice(["ubuntu", "windows", "linux"])
 
         return rng.choice(["application_software", "system_software"])
-    
+
     def _create_type_edge(self, from_entity: Dict[str, Any], from_collection: str,
                          from_type: str, to_class_doc_key: str,
                          tenant_id: str, confidence: float) -> Dict[str, Any]:
@@ -428,45 +429,45 @@ class TaxonomyGenerator:
             "confidence": confidence,
             "classifiedAt": datetime.datetime.now().isoformat()
         }
-        
-        # Add temporal attributes  
+
+        # Add temporal attributes
         temp_tenant_config = TenantConfig(
             tenant_id=tenant_id,
             tenant_name=f"Classification_{tenant_id}"
         )
-        
+
         enhanced_edge = TemporalDataModel.add_temporal_attributes(
             edge,
             timestamp=datetime.datetime.now(),
             expired=NEVER_EXPIRES,  # Classifications are persistent unless reclassified
             tenant_config=temp_tenant_config
         )
-        
+
         return enhanced_edge
-    
+
     def _calculate_classification_confidence(self, entity: Dict[str, Any], class_key: str) -> float:
         """Calculate confidence level for classification."""
         # Simple confidence calculation based on how specific the match is
         entity_name = entity.get("name", "").lower()
         entity_type = entity.get("type", "").lower()
-        
+
         # High confidence for exact matches
         if class_key.lower() in entity_name or class_key.lower() in entity_type:
             return TAXONOMY_CONSTANTS.HIGH_CONFIDENCE
-        
+
         # Medium confidence for partial matches
         class_words = class_key.lower().split("_")
         if any(word in entity_name or word in entity_type for word in class_words):
             return TAXONOMY_CONSTANTS.MEDIUM_CONFIDENCE
-        
+
         # Low confidence for generic classifications
         return TAXONOMY_CONSTANTS.LOW_CONFIDENCE
-    
+
     def get_taxonomy_statistics(self) -> Dict[str, Any]:
         """Get statistics about the taxonomy system."""
         device_classes = DEVICE_TAXONOMY.get_all_classes()
         software_classes = SOFTWARE_TAXONOMY.get_all_classes()
-        
+
         return {
             "device_classes": len(device_classes),
             "software_classes": len(software_classes),
@@ -490,7 +491,7 @@ if __name__ == "__main__":
     taxonomy_data = generator.generate_shared_taxonomy()
     generator.save_shared_taxonomy(taxonomy_data)
 
-    print(f"\nShared taxonomy:")
+    print("\nShared taxonomy:")
     print(f"  Classes: {len(taxonomy_data['classes'])}")
     print(f"  SubClass relationships: {len(taxonomy_data['subclass_edges'])}")
 
