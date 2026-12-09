@@ -10,9 +10,7 @@ This is read-only.
 
 from __future__ import annotations
 
-import os
 import sys
-from collections import Counter
 from pathlib import Path
 
 # Ensure project root is on PYTHONPATH when invoked directly.
@@ -21,6 +19,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from arango import ArangoClient
+
 from src.config.centralized_credentials import CredentialsManager
 
 

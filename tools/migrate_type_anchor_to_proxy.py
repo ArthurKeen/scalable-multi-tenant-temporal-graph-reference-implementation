@@ -147,10 +147,10 @@ def _bulk_existing_keys(db: StandardDatabase, collection: str,
     if not keys:
         return set()
     rows = db.aql.execute(
-        f"FOR k IN @keys "
-        f"  LET d = DOCUMENT(@@coll, k) "
-        f"  FILTER d != null "
-        f"  RETURN k",
+        "FOR k IN @keys "
+        "  LET d = DOCUMENT(@@coll, k) "
+        "  FILTER d != null "
+        "  RETURN k",
         bind_vars={"keys": keys, "@coll": collection},
     )
     return set(rows)
